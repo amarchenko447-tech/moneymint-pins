@@ -13,7 +13,7 @@ const csvq = v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
 const pad = n => String(n).padStart(2, '0');
 
 async function refill(queuedCount, queuedTitles = [], todayISO = null) {
-  const P = await (await fetch('products.json', {cache: 'no-store'})).json(); if (P._x) delete P._x;
+  const P = await (await fetch('products.json', {cache: 'no-store'})).json(); if (P._x) delete P._x; if (P._pause) return ''; delete P._pause;
   const hist = new Set(JSON.parse(localStorage.getItem('mm_hist') || '[]'));
   try { (await (await fetch('hist.json', {cache: 'no-store'})).json()).forEach(t => hist.add(t)); } catch (e) {}
   queuedTitles.forEach(t => hist.add(t));
