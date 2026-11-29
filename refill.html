@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>MoneyMint pin refill</title></head>
-<body><h3>MoneyMint pin refill</h3><p>Used by the scheduled task. In the console: <code>await refill(queuedCount, queuedTitles)</code> → CSV text.</p>
+<body><h3>The Jolly Lark pin refill (v2 draft – reads products.v2.json, honours "from" dates)</h3><p>Used by the scheduled task. In the console: <code>await refill(queuedCount, queuedTitles)</code> → CSV text.</p>
 <script>
 const BASE = "https://amarchenko447-tech.github.io/moneymint-pins/";
 const LIMIT = 100, MARGIN = 2, HORIZON = 14, PER_DAY_MAX = 2;
@@ -20,7 +20,7 @@ async function refill(queuedCount, queuedTitles = [], todayISO = null) {
   const today = todayISO ? new Date(todayISO + 'T00:00:00Z') : new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
   const count = {}; for (const k in P) count[k] = 0;
   for (const l of queuedTitles) for (const k in P) if (P[k].titles.some(t => l.startsWith(t.slice(0, 40)))) { count[k]++; break; }
-  let activeAll = Object.keys(P).filter(k => !P[k].until || new Date(P[k].until + 'T00:00:00Z') > new Date(today.getTime() + 2 * 864e5));
+  let activeAll = Object.keys(P).filter(k => (!P[k].until || new Date(P[k].until + 'T00:00:00Z') > new Date(today.getTime() + 2 * 864e5)) && (!P[k].from || new Date(P[k].from + 'T00:00:00Z') <= today));
   let active = activeAll.filter(k => !P[k].fiverr), fvActive = activeAll.filter(k => P[k].fiverr);
   const free = LIMIT - queuedCount - MARGIN;
   if (free <= 0) return '';
