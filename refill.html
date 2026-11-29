@@ -19,8 +19,28 @@ async function refill(queuedCount, queuedTitles = []) {
     return t >= min && t <= max && !queued.has(r.title.trim()) && !/github\.io/.test(r.link);
   }).slice(0, room);
   if (!pick.length) return '';
+  return toCsv(pick);
+}
+function toCsv(pick) {
   const head = ['Title', 'Media URL', 'Pinterest board', 'Thumbnail', 'Description', 'Link', 'Publish date', 'Keywords'];
   const rows = pick.map(r => [r.title, BASE + r.media, r.board, r.media.endsWith('.mp4') ? '2' : '', r.desc, r.link, r.ts, r.kw]);
   return [head, ...rows].map(row => row.map(csvq).join(',')).join('\n') + '\n';
+}
+// Pinterest bulk upload creates only ONE image pin and ONE video pin per Link per CSV file.
+// refillParts() returns the same pins as refill(), split into several CSV texts so that each file
+// has every Link at most once among images and at most once among videos. Upload the parts one by one.
+async function refillParts(queuedCount, queuedTitles = []) {
+  const S = await (await fetch('schedule.json', {cache: 'no-store'})).json();
+  const queued = new Set((queuedTitles || []).map(t => String(t).trim()));
+  const now = Date.now(), min = now + 3600e3, max = now + HORIZON_DAYS * 864e5;
+  const room = Math.max(0, LIMIT - MARGIN - (queuedCount || 0));
+  let rest = S.filter(r => { const t = Date.parse(r.ts + 'Z'); return t >= min && t <= max && !queued.has(r.title.trim()) && !/github\.io/.test(r.link); }).slice(0, room);
+  const parts = [];
+  while (rest.length) {
+    const used = new Set(), part = [], left = [];
+    for (const r of rest) { const k = (r.media.endsWith('.mp4') ? 'v:' : 'i:') + r.link; if (used.has(k)) left.push(r); else { used.add(k); part.push(r); } }
+    parts.push(toCsv(part)); rest = left;
+  }
+  return parts;
 }
 </script></body></html>
