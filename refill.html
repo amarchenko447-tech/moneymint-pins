@@ -1,50 +1,26 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>MoneyMint pin refill</title></head>
-<body><h3>The Jolly Lark pin refill (v2 draft – reads products.v2.json, honours "from" dates)</h3><p>Used by the scheduled task. In the console: <code>await refill(queuedCount, queuedTitles)</code> → CSV text.</p>
+<html><head><meta charset="utf-8"><title>The Jolly Lark pin refill</title></head>
+<body><h3>The Jolly Lark pin refill (v3 – reads schedule.json)</h3><p>Used by the scheduled task. In the console: <code>await refill(queuedCount, queuedTitles)</code> → CSV text.</p>
 <script>
+// Pins come from schedule.json (one row per pin, each with its own publish time, title, board and Etsy/Fiverr link).
+// refill() returns the rows that are not yet queued, start ≥ 1 h from now, are within Pinterest's 14-day scheduling window,
+// and fit under the 100-pin queue limit.
 const BASE = "https://amarchenko447-tech.github.io/moneymint-pins/";
-const LIMIT = 100, MARGIN = 2, HORIZON = 14, PER_DAY_MAX = 2;
-const FV_SLOTS = [3, 7]; // 2 pins a day for Fiverr services (fiverr:true products), others go to Etsy products
-const SLOTS = ["12:15","13:45","15:15","16:45","18:15","19:45","21:15","22:45","00:15","01:45"]; // UTC
-const SUF = [""," – save this idea"," | instant download"," (printable & easy)"," – pin it for later"," | Etsy digital download",
-  " – simple & stress-free"," – print at home"," | quick setup"," – save for later"," – easy to use"," | download today",
-  " – try it this week"," | 2027 edition"," – beginner friendly"," – party ready"," | print & play"," – fun for everyone"];
-const csvq = v => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-const pad = n => String(n).padStart(2, '0');
+const LIMIT = 100, MARGIN = 2, HORIZON_DAYS = 13.5;
+const csvq = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
 
-async function refill(queuedCount, queuedTitles = [], todayISO = null) {
-  const P = await (await fetch('products.json', {cache: 'no-store'})).json(); if (P._x) delete P._x; if (P._pause) return ''; delete P._pause;
-  const hist = new Set(JSON.parse(localStorage.getItem('mm_hist') || '[]'));
-  try { (await (await fetch('hist.json', {cache: 'no-store'})).json()).forEach(t => hist.add(t)); } catch (e) {}
-  queuedTitles.forEach(t => hist.add(t));
-  const today = todayISO ? new Date(todayISO + 'T00:00:00Z') : new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
-  const count = {}; for (const k in P) count[k] = 0;
-  for (const l of queuedTitles) for (const k in P) if (P[k].titles.some(t => l.startsWith(t.slice(0, 40)))) { count[k]++; break; }
-  let activeAll = Object.keys(P).filter(k => (!P[k].until || new Date(P[k].until + 'T00:00:00Z') > new Date(today.getTime() + 2 * 864e5)) && (!P[k].from || new Date(P[k].from + 'T00:00:00Z') <= today));
-  let active = activeAll.filter(k => !P[k].fiverr), fvActive = activeAll.filter(k => P[k].fiverr);
-  const free = LIMIT - queuedCount - MARGIN;
-  if (free <= 0) return '';
-  const used = {}; for (const k in P) used[k] = 0;
-  const nextTitle = k => { for (const s of SUF) for (const t of P[k].titles) { const c = (t + s).slice(0, 100); if (!hist.has(c)) { hist.add(c); return c; } } return null; };
-  const rows = [], dayUse = {}; let sI = queuedCount, dI = 1 + Math.floor(queuedCount / SLOTS.length); // continue after the pins already queued (~10/day)
-  while (rows.length < free && (active.length || fvActive.length)) {
-    const pool = (FV_SLOTS.includes(sI % SLOTS.length) && fvActive.length) ? fvActive : active;
-    if (!pool.length) break;
-    pool.sort((a, b) => (count[a] + used[a]) - (count[b] + used[b]) || a.localeCompare(b));
-    const k = pool[0], title = nextTitle(k);
-    if (!title) { pool.shift(); continue; }
-    let d;
-    for (let g = 0; g < HORIZON * SLOTS.length; g++) { d = new Date(today.getTime() + dI * 864e5); if ((dayUse[k + d.toISOString().slice(0, 10)] || 0) < PER_DAY_MAX) break; dI = dI % HORIZON + 1; }
-    const slot = SLOTS[sI % SLOTS.length]; let dt = new Date(d.toISOString().slice(0, 10) + 'T' + slot + ':00Z');
-    if (slot < '06:00') dt = new Date(dt.getTime() + 864e5);
-    const key = k + d.toISOString().slice(0, 10); dayUse[key] = (dayUse[key] || 0) + 1;
-    const p = P[k], n = count[k] + used[k], f = p.files[n % p.files.length];
-    const ts = dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate()) + 'T' + pad(dt.getUTCHours()) + ':' + pad(dt.getUTCMinutes()) + ':00';
-    rows.push([title, BASE + f, p.board, f.endsWith('.mp4') ? '2' : '', p.desc[n % p.desc.length], p.link, ts, p.kw]);
-    used[k]++; sI++; if (sI % SLOTS.length === 0) dI = dI % HORIZON + 1;
-  }
-  rows.sort((a, b) => a[6].localeCompare(b[6]));
-  localStorage.setItem('mm_hist', JSON.stringify([...hist]));
-  return ['Title,Media URL,Pinterest board,Thumbnail,Description,Link,Publish date,Keywords', ...rows.map(r => r.map(csvq).join(','))].join('\n') + '\n';
+async function refill(queuedCount, queuedTitles = []) {
+  const S = await (await fetch('schedule.json', {cache: 'no-store'})).json();
+  const queued = new Set((queuedTitles || []).map(t => String(t).trim()));
+  const now = Date.now(), min = now + 3600e3, max = now + HORIZON_DAYS * 864e5;
+  const room = Math.max(0, LIMIT - MARGIN - (queuedCount || 0));
+  const pick = S.filter(r => {
+    const t = Date.parse(r.ts + 'Z');
+    return t >= min && t <= max && !queued.has(r.title.trim()) && !/github\.io/.test(r.link);
+  }).slice(0, room);
+  if (!pick.length) return '';
+  const head = ['Title', 'Media URL', 'Pinterest board', 'Thumbnail', 'Description', 'Link', 'Publish date', 'Keywords'];
+  const rows = pick.map(r => [r.title, BASE + r.media, r.board, r.media.endsWith('.mp4') ? '2' : '', r.desc, r.link, r.ts, r.kw]);
+  return [head, ...rows].map(row => row.map(csvq).join(',')).join('\n') + '\n';
 }
 </script></body></html>
