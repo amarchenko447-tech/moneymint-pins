@@ -1,0 +1,21 @@
+async (P)=>{
+const W=ms=>new Promise(r=>setTimeout(r,ms));
+const set=(el,val)=>{const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,val);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.dispatchEvent(new Event('blur',{bubbles:true}));};
+set(document.getElementById('listing-title-input'),P.title);
+set(document.getElementById('listing-description-textarea'),P.desc);
+set(document.getElementById('listing-price-input'),P.price);
+const cur=()=>[...document.querySelectorAll('button')].filter(b=>/^Удалить тег/.test(b.getAttribute('aria-label')||''));
+const nm=b=>(b.getAttribute('aria-label')||'').replace(/Удалить тег «|»|Удалить тег "|"$/g,'').replace(/^Удалить тег /,'').replace(/^["«]|["»]$/g,'');
+for(let i=0;i<25;i++){const b=cur().find(b=>!P.tags.includes(nm(b)));if(!b)break;b.click();await W(350);}
+const have=()=>cur().map(nm);
+for(const t of P.tags){ if(have().includes(t)) continue; const ti=document.getElementById('listing-tags-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(ti,t); ti.dispatchEvent(new Event('input',{bubbles:true})); await W(300); ti.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,bubbles:true})); await W(400); if(!have().includes(t)){const add=[...document.querySelectorAll('button')].filter(b=>b.innerText.trim()==='Добавить'&&!b.disabled); add[0]&&add[0].click(); await W(400);}}
+const sel=[...document.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value===P.sec));
+if(sel) set(sel,P.sec);
+await W(800);
+const names=(document.body.innerText.match(/[\w-]+\.pdf/g)||[]);
+const imgs=document.querySelectorAll('img[alt="Основное фото товара"], img[alt^="Изменить изображение"]').length;
+const out={t:document.getElementById('listing-title-input').value.length,p:document.getElementById('listing-price-input').value,tags:have().length,files:[...new Set(names)].length,imgs,sec:sel?sel.options[sel.selectedIndex].text:'NOSEL'};
+if(P.dry) return JSON.stringify(out);
+if(out.tags===P.tags.length&&out.files===4&&imgs===10&&sel){const b=[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='Сохранить как черновик'); if(b){b.click(); await W(6000); out.saved=location.pathname;}}
+return JSON.stringify(out);
+}
